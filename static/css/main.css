@@ -22,6 +22,11 @@ body {
     width: 110px;
 }
 
+/* Filterzeile über der Tabelle */
+.filterzeile {
+    margin-top: 20px;
+}
+
 table {
     width: 100%;
     border-collapse: collapse;

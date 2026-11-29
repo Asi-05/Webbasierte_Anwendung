@@ -60,13 +60,14 @@ def init_db():
 
     Base.metadata.create_all(engine)
     with Session(engine) as session:
-        for name in FESTE_KATEGORIEN:
-            if session.scalar(select(Kategorie).where(Kategorie.name == name)) is None:
+        # Nur beim allerersten Start (Tabelle noch leer) die festen Kategorien einfügen
+        if session.scalars(select(Kategorie)).first() is None:
+            for name in FESTE_KATEGORIEN:
                 session.add(Kategorie(name=name))
-        session.commit()
+            session.commit()
 
 
-def get_db():
+def get_session():
     """Liefert pro Request eine DB-Session (wird via Depends() von FastAPI genutzt)."""
     with Session(engine) as session:
         yield session

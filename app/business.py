@@ -1,7 +1,8 @@
 # ==========================================
-# BUSINESS LAYER
-# DTOs (Data Transfer Objects) + Geschäftslogik
-# Kennt die Datenbank-Entitäten, aber nichts von HTTP/FastAPI.
+# BUSINESS SERVICE LAYER
+# DTOs (Data Transfer Objects) + Business Services (Geschäftslogik)
+# Kennt die Datenbank-Entitäten, aber nichts von HTTP.
+# Von FastAPI wird hier nur Depends (Dependency-Injection) genutzt.
 # ==========================================
 from datetime import date
 
@@ -9,19 +10,29 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.persistence import Aufgabe, Kategorie
+from app.persistence import Aufgabe, Kategorie, get_session
+
+
+# ---------- Eigene Exceptions ----------
+# Der Business Layer kennt kein HTTP. Er meldet Fehler mit diesen Klassen,
+# der Service Layer übersetzt sie in Statuscodes.
+
+class NichtGefundenError(Exception):
+    """Gesuchte Aufgabe existiert nicht -> wird im Service Layer zu 404."""
+
+
+class UngueltigeDatenError(Exception):
+    """Daten verletzen eine Geschäftsregel -> wird im Service Layer zu 400."""
 
 
 # ---------- DTOs ----------
 
 class KategorieDTO(BaseModel):
-    model_config = ConfigDict(from_attributes=True)  # erlaubt Umwandlung aus SQLAlchemy-Objekt
-    id: int | None = None
+    id: int  # Kategorien werden nur gelesen, haben also immer eine ID
     name: str
 
 
 class AufgabeDTO(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
     id: int | None = None
     titel: str
     beschreibung: str | None = None
@@ -31,15 +42,9 @@ class AufgabeDTO(BaseModel):
     ueberfaellig: bool = False  # wird von der Business-Logik berechnet, nicht gespeichert
 
 
-# ---------- Kategorien ----------
-
-# Kategorien sind fix (Schule, Arbeit, Privat) -> sie können nur gelesen werden
-def alle_kategorien(db: Session) -> list[KategorieDTO]:
-    kategorien = db.scalars(select(Kategorie).order_by(Kategorie.id)).all()
-    return [KategorieDTO.model_validate(k) for k in kategorien]
-
-
-# ---------- Aufgaben ----------
+# ---------- Provider für die Dependency-Injection (Depends) ----------
+# FastAPI ruft diese Funktionen bei jeder Anfrage auf und übergibt das Resultat
+# an die REST-Endpunkte im Service Layer.
 
 def alle_aufgaben(db: Session) -> list[AufgabeDTO]:
     # Sortierung: zuerst nach Fälligkeitsdatum, Aufgaben ohne Datum am Schluss
