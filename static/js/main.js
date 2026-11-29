@@ -93,33 +93,30 @@ function addAufgabeToList(aufgabe) {
         newRow.addClass("ueberfaellig");
     }
 
-    newRow.append("<td><input type='checkbox' onclick='erledigtUmschalten(" + aufgabe.id + ")'" + checked + "></td>");
-    // Texte mit .text() einfügen, damit HTML im Titel nicht ausgeführt wird
-    newRow.append($("<td>").text(aufgabe.titel));
-    newRow.append($("<td>").text(aufgabe.beschreibung)); // null ergibt bei .text() einen leeren Text
-    newRow.append($("<td>").text(aufgabe.faellig_am)); // Format vom Server: "2026-12-07"
-    newRow.append($("<td>").text(kategorieName(aufgabe.kategorie_id)));
-    newRow.append("<td>"
-        + "<button onclick='aufgabeAendern(" + aufgabe.id + ")'>Ändern</button> "
-        + "<button onclick='aufgabeLoeschen(" + aufgabe.id + ")'>Löschen</button>"
-        + "</td>");
-
-    $("#tblAufgabenliste tbody").append(newRow);
+    let zeile = $("<tr>").toggleClass("erledigt", a.erledigt);
+    zeile.toggleClass("ueberfaellig", a.ueberfaellig); // "ueberfaellig" berechnet der Server
+    zeile.append($("<td>").append(checkbox));
+    zeile.append($("<td>").text(a.titel));
+    zeile.append($("<td>").text(a.beschreibung || ""));
+    zeile.append($("<td>").text(formatiereDatum(a.faellig_am)));
+    zeile.append($("<td>").text(kategorieName(a.kategorie_id)));
+    zeile.append($("<td>").append(aendernBtn).append(loeschenBtn));
+    return zeile;
 }
 
-// ---------- Aufgabe erstellen oder ändern (gleiches Formular) ----------
+// Wandelt "2026-12-07" (Format vom Server) in "07.12.2026" um
+function formatiereDatum(datum) {
+    if (!datum) {
+        return "";
+    }
+    return datum.split("-").reverse().join(".");
+}
 
-// Wird vom Button "Aufgabe speichern" / "Änderung speichern" aufgerufen (onClick in index.html).
-// Keine Aufgabe in Bearbeitung -> POST (neue Aufgabe), sonst PUT (bestehende Aufgabe ändern).
-function aufgabeSpeichern() {
-    let aufgabe = {
-        titel: $("#inpTitel").val(),
-        beschreibung: $("#inpBeschreibung").val(),
-        faellig_am: null, // leeres Feld -> kein Datum (der Server versteht "" nicht als Datum)
-        kategorie_id: $("#selKategorie").val() // "2" wandelt FastAPI selbst in die Zahl 2 um
-    };
-    if ($("#inpFaellig").val()) {
-        aufgabe.faellig_am = $("#inpFaellig").val();
+function aufgabeAendern(a) {
+    let neuerTitel = prompt("Neuer Titel:", a.titel);
+    if (neuerTitel) {
+        a.titel = neuerTitel;
+        sendeAnfrage("PUT", "/api/aufgaben/" + a.id, a).done(ladeAufgaben);
     }
 
     // Neue Aufgabe -> POST, Aufgabe in Bearbeitung -> PUT
@@ -159,38 +156,17 @@ function bearbeitungBeenden() {
 // ---------- Aufgabe ändern / erledigt / löschen ----------
 // Die Aufgabe wird per ID gezielt vom Server geholt (GET /api/aufgabe/{id}) und dann weiterverarbeitet.
 
-function aufgabeAendern(id) {
-    $.getJSON("/api/aufgabe/" + id)
-        .done(handleAufgabeAendernReply)
-        .fail(zeigeFehler);
-}
-
-// Füllt das Formular mit der Aufgabe vom Server und schaltet in den Bearbeitungsmodus.
-// Gespeichert wird erst, wenn man auf "Änderung speichern" klickt (aufgabeSpeichern).
-function handleAufgabeAendernReply(aufgabe) {
-    bearbeiteteAufgabe = aufgabe;
-    $("#inpTitel").val(aufgabe.titel);
-    $("#inpBeschreibung").val(aufgabe.beschreibung); // null ergibt bei .val() ein leeres Feld
-    $("#inpFaellig").val(aufgabe.faellig_am); // Format "2026-12-07" passt direkt ins Datumsfeld
-    $("#selKategorie").val(aufgabe.kategorie_id);
-    $("#btnSpeichern").text("Änderung speichern");
-}
-
-function erledigtUmschalten(id) {
-    $.getJSON("/api/aufgabe/" + id)
-        .done(handleErledigtReply)
-        .fail(zeigeFehler);
-}
-
-function handleErledigtReply(aufgabe) {
-    aufgabe.erledigt = !aufgabe.erledigt;
-    $.ajax({
-        url: "/api/aufgabe/" + aufgabe.id,
-        type: "PUT",
-        contentType: "application/json",
-        data: JSON.stringify(aufgabe),
-        success: ladeAufgaben,
-        error: zeigeFehler
+    let neueAufgabe = {
+        titel: $("#titelInput").val(),
+        beschreibung: $("#beschreibungInput").val() || null,
+        faellig_am: $("#faelligInput").val() || null, // leeres Feld -> kein Datum
+        kategorie_id: parseInt($("#kategorieSelect").val())
+    };
+    sendeAnfrage("POST", "/api/aufgaben", neueAufgabe).done(function() {
+        $("#titelInput").val("");
+        $("#beschreibungInput").val("");
+        $("#faelligInput").val("");
+        ladeAufgaben();
     });
 }
 

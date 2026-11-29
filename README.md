@@ -15,13 +15,7 @@ DB_USER = "root"
 DB_PASSWORT = "passwort"
 ```
 
-Die Datenbank `aufgaben` einmalig in MySQL anlegen (z.B. in MySQL Workbench):
-
-```sql
-CREATE DATABASE aufgaben;
-```
-
-Die Tabellen und die Kategorien (Schule, Arbeit, Privat) werden beim Start automatisch angelegt.
+Die Datenbank `aufgaben`, die Tabellen und die Kategorien (Schule, Arbeit, Privat) werden beim Start automatisch angelegt.
 
 ## Starten
 

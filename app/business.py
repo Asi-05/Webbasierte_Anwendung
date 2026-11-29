@@ -5,10 +5,8 @@
 # Von FastAPI wird hier nur Depends (Dependency-Injection) genutzt.
 # ==========================================
 from datetime import date
-from typing import Annotated
 
-from fastapi import Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -44,115 +42,74 @@ class AufgabeDTO(BaseModel):
     ueberfaellig: bool = False  # wird von der Business-Logik berechnet, nicht gespeichert
 
 
-# ---------- Business Service: Kategorien ----------
-
-class KategorieService:
-    def __init__(self, session: Session):
-        self.session = session
-
-    # Kategorien sind fix (Schule, Arbeit, Privat) -> sie können nur gelesen werden
-    def alle_kategorien(self) -> list[KategorieDTO]:
-        kategorien = self.session.scalars(select(Kategorie).order_by(Kategorie.id)).all()
-        return [KategorieDTO(id=k.id, name=k.name) for k in kategorien]
-
-
-# ---------- Business Service: Aufgaben ----------
-
-class AufgabeService:
-    def __init__(self, session: Session):
-        self.session = session
-
-    def alle_aufgaben(self, kategorie_id: int | None = None, nur_offene: bool = False) -> list[AufgabeDTO]:
-        """Liefert alle Aufgaben, optional gefiltert nach Kategorie und/oder nur offene Aufgaben."""
-        abfrage = select(Aufgabe)
-
-        # Filter nur einbauen, wenn er gesetzt ist -> ohne Parameter wie bisher alle Aufgaben
-        if kategorie_id is not None:
-            abfrage = abfrage.where(Aufgabe.kategorie_id == kategorie_id)
-        if nur_offene:
-            abfrage = abfrage.where(Aufgabe.erledigt == False)  # nur nicht erledigte Aufgaben
-
-        # Sortierung nach Fälligkeitsdatum (Aufgaben ohne Datum stehen bei MySQL zuerst)
-        abfrage = abfrage.order_by(Aufgabe.faellig_am)
-        aufgaben = self.session.scalars(abfrage).all()
-        return [_zu_dto(a) for a in aufgaben]
-
-    def aufgabe_lesen(self, aufgabe_id: int) -> AufgabeDTO:
-        return _zu_dto(self._finde_aufgabe(aufgabe_id))
-
-    def aufgabe_erstellen(self, dto: AufgabeDTO) -> AufgabeDTO:
-        self._pruefe_aufgabe(dto)
-        # Geschäftsregel: Eine neue Aufgabe darf nicht schon in der Vergangenheit fällig sein
-        if dto.faellig_am is not None and dto.faellig_am < date.today():
-            raise UngueltigeDatenError("Fälligkeitsdatum darf nicht in der Vergangenheit liegen")
-
-        aufgabe = Aufgabe(
-            titel=dto.titel.strip(),
-            beschreibung=dto.beschreibung,
-            erledigt=dto.erledigt,
-            faellig_am=dto.faellig_am,
-            kategorie_id=dto.kategorie_id,
-        )
-        self.session.add(aufgabe)
-        self.session.commit()
-        return _zu_dto(aufgabe)
-
-    def aufgabe_aendern(self, aufgabe_id: int, dto: AufgabeDTO) -> AufgabeDTO:
-        aufgabe = self._finde_aufgabe(aufgabe_id)
-        self._pruefe_aufgabe(dto)
-
-        aufgabe.titel = dto.titel.strip()
-        aufgabe.beschreibung = dto.beschreibung
-        aufgabe.erledigt = dto.erledigt
-        aufgabe.faellig_am = dto.faellig_am
-        aufgabe.kategorie_id = dto.kategorie_id
-        self.session.commit()
-        return _zu_dto(aufgabe)
-
-    def aufgabe_loeschen(self, aufgabe_id: int):
-        aufgabe = self._finde_aufgabe(aufgabe_id)
-        self.session.delete(aufgabe)
-        self.session.commit()
-
-    def _finde_aufgabe(self, aufgabe_id: int) -> Aufgabe:
-        """Sucht eine Aufgabe per ID, wirft NichtGefundenError wenn es sie nicht gibt."""
-        aufgabe = self.session.get(Aufgabe, aufgabe_id)
-        if aufgabe is None:
-            raise NichtGefundenError("Aufgabe nicht gefunden")
-        return aufgabe
-
-    def _pruefe_aufgabe(self, dto: AufgabeDTO):
-        """Gemeinsame Prüfungen für Erstellen und Ändern."""
-        if not dto.titel.strip():
-            raise UngueltigeDatenError("Titel darf nicht leer sein")
-        # Gleiche Längen wie in der Datenbank (String(100) / String(250)), sonst lehnt MySQL ab -> Fehler 500
-        if len(dto.titel) > 100 or (dto.beschreibung and len(dto.beschreibung) > 250):
-            raise UngueltigeDatenError("Titel max. 100 und Beschreibung max. 250 Zeichen")
-        if self.session.get(Kategorie, dto.kategorie_id) is None:
-            raise UngueltigeDatenError("Kategorie existiert nicht")
-
-
-def _zu_dto(aufgabe: Aufgabe) -> AufgabeDTO:
-    """Wandelt eine Aufgabe in ein DTO um und berechnet, ob sie überfällig ist."""
-    return AufgabeDTO(
-        id=aufgabe.id,
-        titel=aufgabe.titel,
-        beschreibung=aufgabe.beschreibung,
-        erledigt=aufgabe.erledigt,
-        faellig_am=aufgabe.faellig_am,
-        kategorie_id=aufgabe.kategorie_id,
-        # Geschäftsregel: überfällig = nicht erledigt und Fälligkeitsdatum ist vorbei
-        ueberfaellig=not aufgabe.erledigt and aufgabe.faellig_am is not None and aufgabe.faellig_am < date.today(),
-    )
-
-
 # ---------- Provider für die Dependency-Injection (Depends) ----------
 # FastAPI ruft diese Funktionen bei jeder Anfrage auf und übergibt das Resultat
 # an die REST-Endpunkte im Service Layer.
 
-def get_kategorie_service(session: Annotated[Session, Depends(get_session)]):
-    return KategorieService(session)
+def alle_aufgaben(db: Session) -> list[AufgabeDTO]:
+    # Sortierung: zuerst nach Fälligkeitsdatum, Aufgaben ohne Datum am Schluss
+    aufgaben = db.scalars(
+        select(Aufgabe).order_by(Aufgabe.faellig_am.is_(None), Aufgabe.faellig_am, Aufgabe.id)
+    ).all()
+    return [_zu_dto(a) for a in aufgaben]
 
 
-def get_aufgabe_service(session: Annotated[Session, Depends(get_session)]):
-    return AufgabeService(session)
+def aufgabe_erstellen(db: Session, dto: AufgabeDTO) -> AufgabeDTO:
+    _pruefe_aufgabe(db, dto)
+    # Geschäftsregel: Eine neue Aufgabe darf nicht schon in der Vergangenheit fällig sein
+    if dto.faellig_am is not None and dto.faellig_am < date.today():
+        raise ValueError("Fälligkeitsdatum darf nicht in der Vergangenheit liegen")
+
+    aufgabe = Aufgabe(
+        titel=dto.titel.strip(),
+        beschreibung=dto.beschreibung,
+        erledigt=dto.erledigt,
+        faellig_am=dto.faellig_am,
+        kategorie_id=dto.kategorie_id,
+    )
+    db.add(aufgabe)
+    db.commit()
+    return _zu_dto(aufgabe)
+
+
+def aufgabe_aendern(db: Session, aufgabe_id: int, dto: AufgabeDTO) -> AufgabeDTO:
+    aufgabe = db.get(Aufgabe, aufgabe_id)
+    if aufgabe is None:
+        raise LookupError("Aufgabe nicht gefunden")
+    _pruefe_aufgabe(db, dto)
+
+    aufgabe.titel = dto.titel.strip()
+    aufgabe.beschreibung = dto.beschreibung
+    aufgabe.erledigt = dto.erledigt
+    aufgabe.faellig_am = dto.faellig_am
+    aufgabe.kategorie_id = dto.kategorie_id
+    db.commit()
+    return _zu_dto(aufgabe)
+
+
+def aufgabe_loeschen(db: Session, aufgabe_id: int):
+    aufgabe = db.get(Aufgabe, aufgabe_id)
+    if aufgabe is None:
+        raise LookupError("Aufgabe nicht gefunden")
+    db.delete(aufgabe)
+    db.commit()
+
+
+def _pruefe_aufgabe(db: Session, dto: AufgabeDTO):
+    """Gemeinsame Prüfungen für Erstellen und Ändern."""
+    if not dto.titel.strip():
+        raise ValueError("Titel darf nicht leer sein")
+    if db.get(Kategorie, dto.kategorie_id) is None:
+        raise ValueError("Kategorie existiert nicht")
+
+
+def _zu_dto(aufgabe: Aufgabe) -> AufgabeDTO:
+    """Wandelt eine Aufgabe in ein DTO um und berechnet, ob sie überfällig ist."""
+    dto = AufgabeDTO.model_validate(aufgabe)
+    # Geschäftsregel: überfällig = nicht erledigt und Fälligkeitsdatum ist vorbei
+    dto.ueberfaellig = (
+        not aufgabe.erledigt
+        and aufgabe.faellig_am is not None
+        and aufgabe.faellig_am < date.today()
+    )
+    return dto
