@@ -47,17 +47,17 @@ class Aufgabe(Base):
     kategorie: Mapped[Kategorie] = relationship(back_populates="aufgaben")
 
 
-# Die Kategorien sind fix vorgegeben und können nicht geändert werden
-FESTE_KATEGORIEN = ["Schule", "Arbeit", "Privat"]
+# Diese Kategorien sind am Anfang schon da, danach kann man sie ändern und löschen
+STANDARD_KATEGORIEN = ["Schule", "Arbeit", "Privat"]
 
 
 def init_db():
-    """Erstellt die Tabellen und legt die festen Kategorien an, falls sie fehlen."""
+    """Erstellt die Tabellen und legt die Standard-Kategorien an, falls es noch keine gibt."""
     Base.metadata.create_all(engine)
     with Session(engine) as session:
-        # Nur beim allerersten Start (Tabelle noch leer) die festen Kategorien einfügen
+        # Nur wenn die Tabelle leer ist (z.B. beim ersten Start) die Standard-Kategorien einfügen
         if session.scalars(select(Kategorie)).first() is None:
-            for name in FESTE_KATEGORIEN:
+            for name in STANDARD_KATEGORIEN:
                 session.add(Kategorie(name=name))
             session.commit()
 

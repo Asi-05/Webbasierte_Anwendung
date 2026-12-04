@@ -10,9 +10,7 @@ let bearbeiteteAufgabe = null;
 
 // Beim Öffnen der Seite zuerst die Kategorien laden (danach die Aufgaben).
 // Das Script steht am Ende vom body, deshalb existieren alle HTML-Elemente schon.
-$.getJSON("/api/kategorien")
-    .done(handleKategorienReply)
-    .fail(zeigeFehler);
+ladeKategorien();
 
 // Zeigt eine Fehlermeldung an (z.B. Fehler aus der Business-Logik oder Server nicht erreichbar)
 function zeigeFehler(xhr) {
@@ -23,19 +21,88 @@ function zeigeFehler(xhr) {
     }
 }
 
-// ---------- Kategorien (fix: Schule, Arbeit, Privat) ----------
+// ---------- Kategorien ----------
 
-// Füllt die Dropdowns (Formular und Filter) mit den Kategorien vom Server
+function ladeKategorien() {
+    $.getJSON("/api/kategorien")
+        .done(handleKategorienReply)
+        .fail(zeigeFehler);
+}
+
+// Füllt die Dropdowns (Formular und Filter) und die Kategorientabelle
 function handleKategorienReply(data) {
     kategorien = data;
+    // Auswahl merken, damit sie nach dem Neuladen gleich bleibt
+    let auswahl = $("#selKategorie").val();
+    let filter = $("#selFilterKategorie").val();
+
+    // Zuerst alles leeren, sonst wären die Einträge doppelt da
+    $("#selKategorie").empty();
+    $("#selFilterKategorie").empty();
+    $("#tblKategorien tbody").empty();
+
     // Erste Filter-Option "Alle" mit leerem Wert -> kein Kategorie-Filter
     $("#selFilterKategorie").append($("<option>").val("").text("Alle"));
     for (let i = 0; i < kategorien.length; i++) {
-        let kategorie = kategorien[i];
-        $("#selKategorie").append($("<option>").val(kategorie.id).text(kategorie.name));
-        $("#selFilterKategorie").append($("<option>").val(kategorie.id).text(kategorie.name));
+        addKategorieToList(kategorien[i], auswahl, filter);
     }
     ladeAufgaben(); // erst jetzt, damit die Kategorienamen bekannt sind
+}
+
+// Hängt eine Kategorie an beide Dropdowns und an die Tabelle an
+function addKategorieToList(kategorie, auswahl, filter) {
+    // == statt ===, weil .val() einen Text liefert ("2") und die ID eine Zahl ist (2)
+    $("#selKategorie").append($("<option>").val(kategorie.id).text(kategorie.name).prop("selected", kategorie.id == auswahl));
+    $("#selFilterKategorie").append($("<option>").val(kategorie.id).text(kategorie.name).prop("selected", kategorie.id == filter));
+
+    let newRow = $("<tr>");
+    newRow.append($("<td>").text(kategorie.name));
+    newRow.append("<td>"
+        + "<button onclick='kategorieAendern(" + kategorie.id + ")'>Ändern</button> "
+        + "<button onclick='kategorieLoeschen(" + kategorie.id + ")'>Löschen</button>"
+        + "</td>");
+    $("#tblKategorien tbody").append(newRow);
+}
+
+function kategorieErstellen() {
+    $.ajax({
+        url: "/api/kategorie",
+        type: "POST",
+        contentType: "application/json",
+        data: JSON.stringify({ name: $("#inpKategorie").val() }),
+        success: function() {
+            $("#inpKategorie").val("");
+            ladeKategorien();
+        },
+        error: zeigeFehler
+    });
+}
+
+function kategorieAendern(id) {
+    let name = prompt("Neuer Name:", kategorieName(id));
+    if (name === null) { // "Abbrechen" geklickt
+        return;
+    }
+    $.ajax({
+        url: "/api/kategorie/" + id,
+        type: "PUT",
+        contentType: "application/json",
+        data: JSON.stringify({ name: name }),
+        success: ladeKategorien,
+        error: zeigeFehler
+    });
+}
+
+function kategorieLoeschen(id) {
+    if (!confirm("Kategorie wirklich löschen?")) {
+        return;
+    }
+    $.ajax({
+        url: "/api/kategorie/" + id,
+        type: "DELETE",
+        success: ladeKategorien,
+        error: zeigeFehler
+    });
 }
 
 function kategorieName(id) {

@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from app.persistence import init_db
 from app.service import router
 
-init_db()  # Tabellen und feste Kategorien anlegen
+init_db()  # Tabellen und Standard-Kategorien anlegen
 
 app = FastAPI()
 app.include_router(router)  # REST-Endpunkte unter /api/...
