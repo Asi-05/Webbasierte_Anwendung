@@ -45,6 +45,23 @@
         </table>
     </div>
 
+    <!-- ========== KATEGORIEN ========== -->
+    <div class="container">
+        <h1>Kategorien</h1>
+        <div class="formularzeile">
+            <label for="inpKategorie">Name:</label>
+            <input type="text" id="inpKategorie" maxlength="50">
+            <button onclick="kategorieErstellen()">Kategorie hinzufügen</button>
+        </div>
+
+        <table id="tblKategorien">
+            <thead>
+                <tr><th>Name</th><th>Aktionen</th></tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
     <!-- JavaScript am Ende laden, damit alle HTML-Elemente schon existieren -->
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
     <script src="js/main.js"></script>

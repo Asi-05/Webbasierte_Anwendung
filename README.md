@@ -21,7 +21,7 @@ Die Datenbank `aufgaben` einmalig in MySQL anlegen (z.B. in MySQL Workbench):
 CREATE DATABASE aufgaben;
 ```
 
-Die Tabellen und die Kategorien (Schule, Arbeit, Privat) werden beim Start automatisch angelegt.
+Die Tabellen und die Standard-Kategorien (Schule, Arbeit, Privat) werden beim Start automatisch angelegt.
 
 ## Starten
 
@@ -46,6 +46,21 @@ Beschreibung im gleichen Schema wie der Customer Management Service (Übung 1) u
   - Method: GET
   - Request Body: keiner
   - Response: Liste der Kategorien als JSON-Array (`id`, `name`)
+- **Erstellen einer neuen Kategorie**
+  - URL: `http://localhost:8000/api/kategorie`
+  - Method: POST
+  - Request Body: Kategorie als JSON (Pflicht: `name`)
+  - Response: HTTP 201 mit der neuen Kategorie inkl. `id`, HTTP 400 bei ungültigem oder bereits vorhandenem Namen
+- **Mutieren einer Kategorie**
+  - URL: `http://localhost:8000/api/kategorie/{ID}`
+  - Method: PUT
+  - Request Body: neue Version der Kategorie als JSON
+  - Response: HTTP 200 wenn geändert, HTTP 404 wenn die Kategorie nicht gefunden wurde, HTTP 400 bei ungültigem oder bereits vorhandenem Namen
+- **Löschen einer Kategorie**
+  - URL: `http://localhost:8000/api/kategorie/{ID}`
+  - Method: DELETE
+  - Request Body: keiner
+  - Response: HTTP 200 wenn gelöscht, HTTP 404 wenn die Kategorie nicht gefunden wurde, HTTP 400 wenn sie noch von Aufgaben verwendet wird
 - **Liste aller Aufgaben**
   - URL: `http://localhost:8000/api/aufgaben`
   - Method: GET

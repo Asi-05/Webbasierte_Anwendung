@@ -20,7 +20,7 @@ from app.persistence import Aufgabe, Kategorie, get_session
 # der Service Layer übersetzt sie in Statuscodes.
 
 class NichtGefundenError(Exception):
-    """Gesuchte Aufgabe existiert nicht -> wird im Service Layer zu 404."""
+    """Gesuchte Aufgabe oder Kategorie existiert nicht -> wird im Service Layer zu 404."""
 
 
 class UngueltigeDatenError(Exception):
@@ -30,7 +30,7 @@ class UngueltigeDatenError(Exception):
 # ---------- DTOs ----------
 
 class KategorieDTO(BaseModel):
-    id: int  # Kategorien werden nur gelesen, haben also immer eine ID
+    id: int | None = None
     name: str
 
 
@@ -50,10 +50,48 @@ class KategorieService:
     def __init__(self, session: Session):
         self.session = session
 
-    # Kategorien sind fix (Schule, Arbeit, Privat) -> sie können nur gelesen werden
     def alle_kategorien(self) -> list[KategorieDTO]:
         kategorien = self.session.scalars(select(Kategorie).order_by(Kategorie.id)).all()
         return [KategorieDTO(id=k.id, name=k.name) for k in kategorien]
+
+    def kategorie_erstellen(self, dto: KategorieDTO) -> KategorieDTO:
+        self._pruefe_name(dto.name)
+        kategorie = Kategorie(name=dto.name.strip())
+        self.session.add(kategorie)
+        self.session.commit()
+        return KategorieDTO(id=kategorie.id, name=kategorie.name)
+
+    def kategorie_aendern(self, kategorie_id: int, dto: KategorieDTO) -> KategorieDTO:
+        kategorie = self._finde_kategorie(kategorie_id)
+        self._pruefe_name(dto.name, kategorie_id)
+        kategorie.name = dto.name.strip()
+        self.session.commit()
+        return KategorieDTO(id=kategorie.id, name=kategorie.name)
+
+    def kategorie_loeschen(self, kategorie_id: int):
+        kategorie = self._finde_kategorie(kategorie_id)
+        # Geschäftsregel: Eine Kategorie mit Aufgaben darf nicht gelöscht werden
+        if kategorie.aufgaben:
+            raise UngueltigeDatenError("Kategorie wird noch von Aufgaben verwendet")
+        self.session.delete(kategorie)
+        self.session.commit()
+
+    def _finde_kategorie(self, kategorie_id: int) -> Kategorie:
+        """Sucht eine Kategorie per ID, wirft NichtGefundenError wenn es sie nicht gibt."""
+        kategorie = self.session.get(Kategorie, kategorie_id)
+        if kategorie is None:
+            raise NichtGefundenError("Kategorie nicht gefunden")
+        return kategorie
+
+    def _pruefe_name(self, name: str, kategorie_id: int | None = None):
+        """Gemeinsame Prüfungen für Erstellen und Ändern (beim Erstellen gibt es noch keine ID)."""
+        name = name.strip()
+        if not name or len(name) > 50:
+            raise UngueltigeDatenError("Name muss 1 bis 50 Zeichen lang sein")
+        # Jeder Name darf nur einmal vorkommen (die Kategorie selbst darf ihren Namen behalten)
+        vorhandene = self.session.scalars(select(Kategorie).where(Kategorie.name == name)).first()
+        if vorhandene is not None and vorhandene.id != kategorie_id:
+            raise UngueltigeDatenError("Kategorie existiert bereits")
 
 
 # ---------- Business Service: Aufgaben ----------
