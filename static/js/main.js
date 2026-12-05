@@ -10,9 +10,7 @@ let bearbeiteteAufgabe = null;
 
 // Beim Öffnen der Seite zuerst die Kategorien laden (danach die Aufgaben).
 // Das Script steht am Ende vom body, deshalb existieren alle HTML-Elemente schon.
-$.getJSON("/api/kategorien")
-    .done(handleKategorienReply)
-    .fail(zeigeFehler);
+ladeKategorien();
 
 // Zeigt eine Fehlermeldung an (z.B. Fehler aus der Business-Logik oder Server nicht erreichbar)
 function zeigeFehler(xhr) {
@@ -23,19 +21,88 @@ function zeigeFehler(xhr) {
     }
 }
 
-// ---------- Kategorien (fix: Schule, Arbeit, Privat) ----------
+// ---------- Kategorien ----------
 
-// Füllt die Dropdowns (Formular und Filter) mit den Kategorien vom Server
+function ladeKategorien() {
+    $.getJSON("/api/kategorien")
+        .done(handleKategorienReply)
+        .fail(zeigeFehler);
+}
+
+// Füllt die Dropdowns (Formular und Filter) und die Kategorientabelle
 function handleKategorienReply(data) {
     kategorien = data;
+    // Auswahl merken, damit sie nach dem Neuladen gleich bleibt
+    let auswahl = $("#selKategorie").val();
+    let filter = $("#selFilterKategorie").val();
+
+    // Zuerst alles leeren, sonst wären die Einträge doppelt da
+    $("#selKategorie").empty();
+    $("#selFilterKategorie").empty();
+    $("#tblKategorien tbody").empty();
+
     // Erste Filter-Option "Alle" mit leerem Wert -> kein Kategorie-Filter
     $("#selFilterKategorie").append($("<option>").val("").text("Alle"));
     for (let i = 0; i < kategorien.length; i++) {
-        let kategorie = kategorien[i];
-        $("#selKategorie").append($("<option>").val(kategorie.id).text(kategorie.name));
-        $("#selFilterKategorie").append($("<option>").val(kategorie.id).text(kategorie.name));
+        addKategorieToList(kategorien[i], auswahl, filter);
     }
     ladeAufgaben(); // erst jetzt, damit die Kategorienamen bekannt sind
+}
+
+// Hängt eine Kategorie an beide Dropdowns und an die Tabelle an
+function addKategorieToList(kategorie, auswahl, filter) {
+    // == statt ===, weil .val() einen Text liefert ("2") und die ID eine Zahl ist (2)
+    $("#selKategorie").append($("<option>").val(kategorie.id).text(kategorie.name).prop("selected", kategorie.id == auswahl));
+    $("#selFilterKategorie").append($("<option>").val(kategorie.id).text(kategorie.name).prop("selected", kategorie.id == filter));
+
+    let newRow = $("<tr>");
+    newRow.append($("<td>").text(kategorie.name));
+    newRow.append("<td>"
+        + "<button onclick='kategorieAendern(" + kategorie.id + ")'>Ändern</button> "
+        + "<button onclick='kategorieLoeschen(" + kategorie.id + ")'>Löschen</button>"
+        + "</td>");
+    $("#tblKategorien tbody").append(newRow);
+}
+
+function kategorieErstellen() {
+    $.ajax({
+        url: "/api/kategorie",
+        type: "POST",
+        contentType: "application/json",
+        data: JSON.stringify({ name: $("#inpKategorie").val() }),
+        success: function() {
+            $("#inpKategorie").val("");
+            ladeKategorien();
+        },
+        error: zeigeFehler
+    });
+}
+
+function kategorieAendern(id) {
+    let name = prompt("Neuer Name:", kategorieName(id));
+    if (name === null) { // "Abbrechen" geklickt
+        return;
+    }
+    $.ajax({
+        url: "/api/kategorie/" + id,
+        type: "PUT",
+        contentType: "application/json",
+        data: JSON.stringify({ name: name }),
+        success: ladeKategorien,
+        error: zeigeFehler
+    });
+}
+
+function kategorieLoeschen(id) {
+    if (!confirm("Kategorie wirklich löschen?")) {
+        return;
+    }
+    $.ajax({
+        url: "/api/kategorie/" + id,
+        type: "DELETE",
+        success: ladeKategorien,
+        error: zeigeFehler
+    });
 }
 
 function kategorieName(id) {
@@ -93,30 +160,33 @@ function addAufgabeToList(aufgabe) {
         newRow.addClass("ueberfaellig");
     }
 
-    let zeile = $("<tr>").toggleClass("erledigt", a.erledigt);
-    zeile.toggleClass("ueberfaellig", a.ueberfaellig); // "ueberfaellig" berechnet der Server
-    zeile.append($("<td>").append(checkbox));
-    zeile.append($("<td>").text(a.titel));
-    zeile.append($("<td>").text(a.beschreibung || ""));
-    zeile.append($("<td>").text(formatiereDatum(a.faellig_am)));
-    zeile.append($("<td>").text(kategorieName(a.kategorie_id)));
-    zeile.append($("<td>").append(aendernBtn).append(loeschenBtn));
-    return zeile;
+    newRow.append("<td><input type='checkbox' onclick='erledigtUmschalten(" + aufgabe.id + ")'" + checked + "></td>");
+    // Texte mit .text() einfügen, damit HTML im Titel nicht ausgeführt wird
+    newRow.append($("<td>").text(aufgabe.titel));
+    newRow.append($("<td>").text(aufgabe.beschreibung)); // null ergibt bei .text() einen leeren Text
+    newRow.append($("<td>").text(aufgabe.faellig_am)); // Format vom Server: "2026-12-07"
+    newRow.append($("<td>").text(kategorieName(aufgabe.kategorie_id)));
+    newRow.append("<td>"
+        + "<button onclick='aufgabeAendern(" + aufgabe.id + ")'>Ändern</button> "
+        + "<button onclick='aufgabeLoeschen(" + aufgabe.id + ")'>Löschen</button>"
+        + "</td>");
+
+    $("#tblAufgabenliste tbody").append(newRow);
 }
 
-// Wandelt "2026-12-07" (Format vom Server) in "07.12.2026" um
-function formatiereDatum(datum) {
-    if (!datum) {
-        return "";
-    }
-    return datum.split("-").reverse().join(".");
-}
+// ---------- Aufgabe erstellen oder ändern (gleiches Formular) ----------
 
-function aufgabeAendern(a) {
-    let neuerTitel = prompt("Neuer Titel:", a.titel);
-    if (neuerTitel) {
-        a.titel = neuerTitel;
-        sendeAnfrage("PUT", "/api/aufgaben/" + a.id, a).done(ladeAufgaben);
+// Wird vom Button "Aufgabe speichern" / "Änderung speichern" aufgerufen (onClick in index.html).
+// Keine Aufgabe in Bearbeitung -> POST (neue Aufgabe), sonst PUT (bestehende Aufgabe ändern).
+function aufgabeSpeichern() {
+    let aufgabe = {
+        titel: $("#inpTitel").val(),
+        beschreibung: $("#inpBeschreibung").val(),
+        faellig_am: null, // leeres Feld -> kein Datum (der Server versteht "" nicht als Datum)
+        kategorie_id: $("#selKategorie").val() // "2" wandelt FastAPI selbst in die Zahl 2 um
+    };
+    if ($("#inpFaellig").val()) {
+        aufgabe.faellig_am = $("#inpFaellig").val();
     }
 
     // Neue Aufgabe -> POST, Aufgabe in Bearbeitung -> PUT
@@ -156,17 +226,38 @@ function bearbeitungBeenden() {
 // ---------- Aufgabe ändern / erledigt / löschen ----------
 // Die Aufgabe wird per ID gezielt vom Server geholt (GET /api/aufgabe/{id}) und dann weiterverarbeitet.
 
-    let neueAufgabe = {
-        titel: $("#titelInput").val(),
-        beschreibung: $("#beschreibungInput").val() || null,
-        faellig_am: $("#faelligInput").val() || null, // leeres Feld -> kein Datum
-        kategorie_id: parseInt($("#kategorieSelect").val())
-    };
-    sendeAnfrage("POST", "/api/aufgaben", neueAufgabe).done(function() {
-        $("#titelInput").val("");
-        $("#beschreibungInput").val("");
-        $("#faelligInput").val("");
-        ladeAufgaben();
+function aufgabeAendern(id) {
+    $.getJSON("/api/aufgabe/" + id)
+        .done(handleAufgabeAendernReply)
+        .fail(zeigeFehler);
+}
+
+// Füllt das Formular mit der Aufgabe vom Server und schaltet in den Bearbeitungsmodus.
+// Gespeichert wird erst, wenn man auf "Änderung speichern" klickt (aufgabeSpeichern).
+function handleAufgabeAendernReply(aufgabe) {
+    bearbeiteteAufgabe = aufgabe;
+    $("#inpTitel").val(aufgabe.titel);
+    $("#inpBeschreibung").val(aufgabe.beschreibung); // null ergibt bei .val() ein leeres Feld
+    $("#inpFaellig").val(aufgabe.faellig_am); // Format "2026-12-07" passt direkt ins Datumsfeld
+    $("#selKategorie").val(aufgabe.kategorie_id);
+    $("#btnSpeichern").text("Änderung speichern");
+}
+
+function erledigtUmschalten(id) {
+    $.getJSON("/api/aufgabe/" + id)
+        .done(handleErledigtReply)
+        .fail(zeigeFehler);
+}
+
+function handleErledigtReply(aufgabe) {
+    aufgabe.erledigt = !aufgabe.erledigt;
+    $.ajax({
+        url: "/api/aufgabe/" + aufgabe.id,
+        type: "PUT",
+        contentType: "application/json",
+        data: JSON.stringify(aufgabe),
+        success: ladeAufgaben,
+        error: zeigeFehler
     });
 }
 

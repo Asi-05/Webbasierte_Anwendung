@@ -5,6 +5,9 @@
 #
 # URL-Schema (Liste im Plural, einzelnes Objekt im Singular):
 #   GET    /api/kategorien          Liste aller Kategorien
+#   POST   /api/kategorie           neue Kategorie erstellen
+#   PUT    /api/kategorie/{id}      Kategorie ändern
+#   DELETE /api/kategorie/{id}      Kategorie löschen
 #   GET    /api/aufgaben            Liste aller Aufgaben (optional ?kategorie_id=...&nur_offene=true)
 #   GET    /api/aufgabe/{id}        eine Aufgabe abfragen
 #   POST   /api/aufgabe             neue Aufgabe erstellen
@@ -31,12 +34,49 @@ router = APIRouter(prefix="/api")
 
 # ---------- Kategorien ----------
 
-# Nur lesen, da die Kategorien fix sind
 @router.get("/kategorien")
 def get_kategorien(
     service: Annotated[KategorieService, Depends(get_kategorie_service)],
 ) -> list[KategorieDTO]:
     return service.alle_kategorien()
+
+
+@router.post("/kategorie", status_code=201)  # 201 Created
+def create_kategorie(
+    dto: KategorieDTO,
+    service: Annotated[KategorieService, Depends(get_kategorie_service)],
+) -> KategorieDTO:
+    try:
+        return service.kategorie_erstellen(dto)
+    except UngueltigeDatenError as e:  # z.B. Name schon vorhanden -> 400 Bad Request
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.put("/kategorie/{kategorie_id}")
+def update_kategorie(
+    kategorie_id: int,
+    dto: KategorieDTO,
+    service: Annotated[KategorieService, Depends(get_kategorie_service)],
+) -> KategorieDTO:
+    try:
+        return service.kategorie_aendern(kategorie_id, dto)
+    except NichtGefundenError as e:  # Kategorie gibt es nicht -> 404 Not Found
+        raise HTTPException(status_code=404, detail=str(e))
+    except UngueltigeDatenError as e:  # z.B. Name schon vorhanden -> 400 Bad Request
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.delete("/kategorie/{kategorie_id}")
+def delete_kategorie(
+    kategorie_id: int,
+    service: Annotated[KategorieService, Depends(get_kategorie_service)],
+):
+    try:
+        service.kategorie_loeschen(kategorie_id)
+    except NichtGefundenError as e:  # Kategorie gibt es nicht -> 404 Not Found
+        raise HTTPException(status_code=404, detail=str(e))
+    except UngueltigeDatenError as e:  # Kategorie hat noch Aufgaben -> 400 Bad Request
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 # ---------- Aufgaben ----------
